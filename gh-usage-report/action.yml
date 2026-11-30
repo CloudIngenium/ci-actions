@@ -1,0 +1,75 @@
+name: Report GitHub App quota
+description: >-
+  Read the GitHub App installation token's core rate-limit bucket from one REST call's
+  X-RateLimit-* headers and report it to the gh-webhook-listener (POST /v1/gh-usage) with a
+  GitHub Actions OIDC token. Never fails the job. The calling job needs permissions id-token write.
+
+inputs:
+  app-token:
+    description: The GitHub App installation token whose bucket is reported. Masked; never printed.
+    required: true
+  app:
+    description: Bucket label in the gh-usage contract (primary for the main App, overflow for the overflow App).
+    required: false
+    default: "primary"
+  listener-url:
+    description: Base URL of the gh-webhook-listener Worker; the action posts to <listener-url>/v1/gh-usage.
+    required: false
+    default: "https://gh-hooks.cloudingenium.com"
+  api-url:
+    description: GitHub REST API base URL for the sample call.
+    required: false
+    default: ${{ github.api_url }}
+
+outputs:
+  outcome:
+    description: reported, not_enabled, no_token, no_oidc_permission, invalid_input, sample_failed, oidc_failed, no_host, post_failed, post_rejected or internal_error.
+    value: ${{ steps.report-unix.outputs.outcome || steps.report-windows.outputs.outcome }}
+  http-status:
+    description: HTTP status of the last request made, or empty when none answered.
+    value: ${{ steps.report-unix.outputs['http-status'] || steps.report-windows.outputs['http-status'] }}
+  core-remaining:
+    description: Core requests left in the App bucket, from X-RateLimit-Remaining; empty when not sampled.
+    value: ${{ steps.report-unix.outputs['core-remaining'] || steps.report-windows.outputs['core-remaining'] }}
+  core-limit:
+    description: Core bucket size, from X-RateLimit-Limit; empty when not sampled.
+    value: ${{ steps.report-unix.outputs['core-limit'] || steps.report-windows.outputs['core-limit'] }}
+  core-reset:
+    description: Epoch second the core bucket resets, from X-RateLimit-Reset; empty when not sampled.
+    value: ${{ steps.report-unix.outputs['core-reset'] || steps.report-windows.outputs['core-reset'] }}
+
+runs:
+  using: composite
+  steps:
+    - id: report-unix
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        INPUT_APP_TOKEN: ${{ inputs.app-token }}
+        INPUT_APP: ${{ inputs.app }}
+        INPUT_LISTENER_URL: ${{ inputs.listener-url }}
+        INPUT_API_URL: ${{ inputs.api-url }}
+      run: |
+        # Never fails the job: the script exits 0 on every outcome; a crash or missing node only warns.
+        node "$GITHUB_ACTION_PATH/gh-usage-report.mjs" ||
+          echo "::warning::gh-usage-report: the reporter exited with status $? (HTTP status: unknown); nothing reported"
+
+    - id: report-windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        INPUT_APP_TOKEN: ${{ inputs.app-token }}
+        INPUT_APP: ${{ inputs.app }}
+        INPUT_LISTENER_URL: ${{ inputs.listener-url }}
+        INPUT_API_URL: ${{ inputs.api-url }}
+      run: |
+        # Never fails the job: the script exits 0 on every outcome; a crash or missing node only warns.
+        try {
+          & node "$env:GITHUB_ACTION_PATH/gh-usage-report.mjs"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output "::warning::gh-usage-report: the reporter exited with status $LASTEXITCODE (HTTP status: unknown); nothing reported"
+          }
+        } catch {
+          Write-Output "::warning::gh-usage-report: node could not start (HTTP status: unknown); nothing reported"
+        }
+        exit 0

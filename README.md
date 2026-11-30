@@ -622,6 +622,61 @@ Only lock files older than five minutes are eligible. A lock reported as open
 by `lsof` or Linux `fuser` is preserved. The action does not reset the working
 tree, remove untracked files, or touch Git objects.
 
+## Report GitHub App quota
+
+`gh-usage-report` reports the core rate-limit bucket of a GitHub App
+installation token to the gh-webhook-listener (`POST /v1/gh-usage`), so a
+drained bucket seen from CI shows up beside the stations' readings. It
+authenticates with the job's GitHub Actions OIDC token, so no shared secret is
+involved. The calling job needs `id-token: write`:
+
+```yaml
+permissions:
+  contents: read
+  id-token: write
+
+steps:
+  - id: app-token
+    uses: actions/create-github-app-token@<full-commit-sha>
+    with:
+      app-id: ${{ vars.APP_ID }}
+      private-key: ${{ secrets.APP_PRIVATE_KEY }}
+  - uses: CloudIngenium/ci-actions/gh-usage-report@<full-commit-sha>
+    with:
+      app-token: ${{ steps.app-token.outputs.token }}
+      # app: overflow        # bucket label; default primary
+      # listener-url: ...    # default https://gh-hooks.cloudingenium.com
+```
+
+What it does, in order:
+
+1. Masks the App token and the OIDC request token. Without
+   `ACTIONS_ID_TOKEN_REQUEST_URL`/`_TOKEN` (no `id-token: write`) it warns and
+   stops before any API call.
+2. **Costs one REST call** on the App's core bucket:
+   `GET /installation/repositories?per_page=1`, and reads `X-RateLimit-Remaining`,
+   `-Limit`, `-Reset` and `-Resource` from its headers. It never reads the
+   `/rate_limit` body, which reported core 15000/15000 for an installation
+   token whose bucket was empty (2026-09-24). A 403 that still carries the
+   headers is reported as the empty bucket it is.
+3. Requests an OIDC token with audience `gh-webhook-listener/gh-usage` (free).
+4. Posts one v1 push: `host` = `ci:<repository>/<workflow file>` lowercased,
+   from the top-level `workflow_ref` (the listener derives the same host from
+   the token and refuses any other with 403), `rows: []`, and one `buckets[]`
+   sample `{app, core_remaining, core_limit, core_reset,
+   graphql_remaining: null, observed_at}`. It sends no attributed rows and no
+   `quota_403`: the listener refuses both from an OIDC sender.
+
+The listener accepts OIDC only while its Worker variable `GH_USAGE_CI_OIDC` is
+`"true"`; it is off by default. Until it is turned on, the post answers 401 and
+the step ends with a `::notice::` saying the reading was not stored.
+
+The step never fails the job. Every outcome ends with exit code 0 and one
+`::notice::` (reported, or switch off) or `::warning::` (any failure) that names
+the HTTP status. Each request has a 10-second timeout and is never retried.
+Outputs: `outcome`, `http-status`, `core-remaining`, `core-limit`,
+`core-reset`; none carries a secret.
+
 ## Reusable Socket security workflow
 
 Repositories of any visibility can call the public reusable workflow while
