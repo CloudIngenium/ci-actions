@@ -144,6 +144,7 @@ CONTRACT_TESTS=(
   package-source-v2/index.test.mjs
   download-ranged-artifact/download-ranged-artifact.test.mjs
   wrangler-pinned/wrangler-pinned.test.mjs
+  gh-usage-report/gh-usage-report.test.mjs
   .github/workflows/dependabot-auto-merge.contract.test.mjs
   .github/workflows/socket-security.contract.test.mjs
   .githooks/pre-push.test.mjs
