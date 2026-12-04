@@ -153,8 +153,36 @@ async function readDetail(response, secrets) {
   }
 }
 
-function trimSlash(value) {
-  return String(value).replace(/\/+$/, "");
+/**
+ * A token-bearing base URL, checked before any token leaves the runner: HTTPS, no userinfo, no
+ * query, no fragment, and an origin from `allowed` (a trailing slash is tolerated). Returns the
+ * normalized base (origin + path, no trailing slash) or `{ error }`; the error never echoes more
+ * than 40 characters of the value. Same pattern as ci-admission's validateEndpoint().
+ */
+export function pinnedBaseUrl(name, raw, allowed) {
+  const shown = `"${String(raw).slice(0, 40)}${String(raw).length > 40 ? "…" : ""}"`;
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { error: `${name} ${shown} is not a URL` };
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || raw.includes("?") || raw.includes("#")) {
+    return { error: `${name} ${shown} must be an HTTPS URL without credentials, query or fragment` };
+  }
+  const trusted = allowed.filter(Boolean).map((value) => {
+    try {
+      return new URL(value);
+    } catch {
+      return null;
+    }
+  }).filter((value) => value?.protocol === "https:");
+  const path = url.pathname.replace(/\/+$/, "");
+  const match = trusted.find((value) => value.origin === url.origin && value.pathname.replace(/\/+$/, "") === path);
+  if (!match) {
+    return { error: `${name} ${shown} must be one of ${trusted.map((value) => value.origin + value.pathname.replace(/\/+$/, "")).join(", ")}` };
+  }
+  return { url: `${url.origin}${path}` };
 }
 
 /**
@@ -174,8 +202,15 @@ export async function report({ env = process.env, fetchImpl = globalThis.fetch, 
 
     const app = String(env.INPUT_APP ?? "").trim() || "primary";
     if (!APP.test(app)) return finish("warning", "invalid_input", `app label "${app.slice(0, 40)}" must match ${APP}; nothing reported (HTTP status: none)`);
-    const listener = trimSlash(String(env.INPUT_LISTENER_URL ?? "").trim() || DEFAULT_LISTENER_URL);
-    const apiUrl = trimSlash(String(env.INPUT_API_URL ?? "").trim() || DEFAULT_API_URL);
+    // Both URLs receive a bearer token, so both are pinned before any request (CWE-918 class):
+    // the listener to its one origin, the API to api.github.com or this runner's GITHUB_API_URL.
+    const listenerCheck = pinnedBaseUrl("listener-url", String(env.INPUT_LISTENER_URL ?? "").trim() || DEFAULT_LISTENER_URL, [DEFAULT_LISTENER_URL]);
+    if (listenerCheck.error) return finish("warning", "invalid_input", `${listenerCheck.error}; nothing reported (HTTP status: none)`);
+    const apiCheck = pinnedBaseUrl("api-url", String(env.INPUT_API_URL ?? "").trim() || DEFAULT_API_URL,
+      [DEFAULT_API_URL, String(env.GITHUB_API_URL ?? "").trim()]);
+    if (apiCheck.error) return finish("warning", "invalid_input", `${apiCheck.error}; nothing reported (HTTP status: none)`);
+    const listener = listenerCheck.url;
+    const apiUrl = apiCheck.url;
 
     // Checked before the sample call, so a job without the permission spends nothing.
     const requestUrl = env.ACTIONS_ID_TOKEN_REQUEST_URL;

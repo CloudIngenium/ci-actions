@@ -35,6 +35,10 @@ const ALLOWED_ENV = new Set([
 const ALLOWED_ENV_FOLDED = new Set([...ALLOWED_ENV].map((name) => name.toUpperCase()));
 const leakedNames = (env) => Object.keys(env).filter((name) =>
   !(process.platform === "win32" ? ALLOWED_ENV_FOLDED.has(name.toUpperCase()) : ALLOWED_ENV.has(name)));
+// macOS adds this one to a child's env at exec when the env lacks it. Only the env a
+// child process observed may show it; the env the action builds stays strict.
+const OS_INJECTED_ENV = new Set(process.platform === "darwin" ? ["__CF_USER_TEXT_ENCODING"] : []);
+const leakedChildNames = (env) => leakedNames(env).filter((name) => !OS_INJECTED_ENV.has(name));
 
 function runnerLayout() {
   const root = real(tmpFixture("wrangler-pinned"));
@@ -257,7 +261,7 @@ test("hostile caller files and env never reach the install's argv, cwd, files or
   assert.equal(seen.userconfig, "");
   assert.equal(seen.globalconfig, "");
 
-  const leaked = leakedNames(seen.env);
+  const leaked = leakedChildNames(seen.env);
   assert.deepEqual(leaked, [], "only allowlisted variables reach pnpm");
   assert.equal(seen.env.npm_config_registry, REGISTRY);
   for (const name of ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "npm_config_userconfig", "npm_config_globalconfig", "npm_config_cache"]) {
