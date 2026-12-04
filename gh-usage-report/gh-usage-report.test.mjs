@@ -35,11 +35,14 @@ const CLAIMS = {
 };
 const OIDC_TOKEN = fakeJwt(CLAIMS);
 
+const LISTENER = "https://gh-hooks.cloudingenium.com";
+const API = "https://api.github.com";
+
 const BASE_ENV = {
   INPUT_APP_TOKEN: APP_TOKEN,
   INPUT_APP: "primary",
-  INPUT_LISTENER_URL: "https://listener.test/",
-  INPUT_API_URL: "https://api.test",
+  INPUT_LISTENER_URL: `${LISTENER}/`,
+  INPUT_API_URL: API,
   ACTIONS_ID_TOKEN_REQUEST_URL: "https://oidc.test/token?api-version=2.0",
   ACTIONS_ID_TOKEN_REQUEST_TOKEN: REQUEST_TOKEN,
   GITHUB_REPOSITORY: "CloudIngenium/Knowledge-Hub",
@@ -66,9 +69,9 @@ function fakeFetch(routes) {
 }
 
 const okRoutes = (overrides = {}) => ({
-  "https://api.test": () => new Response("[]", { status: 200, headers: rateHeaders() }),
+  [API]:() => new Response("[]", { status: 200, headers: rateHeaders() }),
   "https://oidc.test": () => Response.json({ value: OIDC_TOKEN }),
-  "https://listener.test": () => Response.json({ ok: true }, { status: 200 }),
+  [LISTENER]:() => Response.json({ ok: true }, { status: 200 }),
   ...overrides,
 });
 
@@ -93,7 +96,7 @@ test("reports the header sample as ci:<repo>/<workflow> with the OIDC bearer", a
   assert.equal(calls.length, 3);
 
   const [sample, oidc, post] = calls;
-  assert.equal(sample.url, `https://api.test${SAMPLE_PATH}`);
+  assert.equal(sample.url, `${API}${SAMPLE_PATH}`);
   assert.equal(sample.init.method, "GET");
   assert.equal(sample.init.headers.authorization, `Bearer ${APP_TOKEN}`);
 
@@ -102,7 +105,7 @@ test("reports the header sample as ci:<repo>/<workflow> with the OIDC bearer", a
   assert.equal(oidcUrl.searchParams.get("api-version"), "2.0");
   assert.equal(oidc.init.headers.authorization, `Bearer ${REQUEST_TOKEN}`);
 
-  assert.equal(post.url, "https://listener.test/v1/gh-usage");
+  assert.equal(post.url, `${LISTENER}/v1/gh-usage`);
   assert.equal(post.init.method, "POST");
   assert.equal(post.init.headers.authorization, `Bearer ${OIDC_TOKEN}`);
   const body = JSON.parse(post.init.body);
@@ -128,7 +131,7 @@ test("reports the header sample as ci:<repo>/<workflow> with the OIDC bearer", a
 
 test("a listener 401 (server switch off) is a notice, never a failure", async () => {
   const { result, visible, lines } = await run(BASE_ENV, okRoutes({
-    "https://listener.test": () => Response.json({ error: "unauthorized" }, { status: 401 }),
+    [LISTENER]:() => Response.json({ error: "unauthorized" }, { status: 401 }),
   }));
   assert.equal(result.outcome, "not_enabled");
   assert.equal(result.httpStatus, 401);
@@ -159,6 +162,74 @@ test("an empty app token or an invalid app label warns and calls nothing", async
   assert.equal(bad.calls.length, 0);
 });
 
+test("a listener-url other than the pinned HTTPS origin is refused before any request", async () => {
+  const cases = [
+    ["http://gh-hooks.cloudingenium.com", /listener-url .*must be an HTTPS URL without credentials, query or fragment/],
+    ["https://evil.example", /listener-url "https:\/\/evil\.example" must be one of https:\/\/gh-hooks\.cloudingenium\.com/],
+    ["https://gh-hooks.cloudingenium.com.evil.example", /must be one of/],
+    ["https://gh-hooks.cloudingenium.com/other", /must be one of/],
+    ["https://user:pass@gh-hooks.cloudingenium.com", /must be an HTTPS URL without credentials/],
+    ["https://gh-hooks.cloudingenium.com?x=1", /without credentials, query or fragment/],
+    ["https://gh-hooks.cloudingenium.com/?", /without credentials, query or fragment/],
+    ["https://gh-hooks.cloudingenium.com#frag", /without credentials, query or fragment/],
+    ["not a url", /listener-url "not a url" is not a URL/],
+  ];
+  for (const [value, pattern] of cases) {
+    const { result, visible, calls, lines } = await run({ ...BASE_ENV, INPUT_LISTENER_URL: value }, okRoutes());
+    assert.equal(result.outcome, "invalid_input", value);
+    assert.equal(result.httpStatus, "");
+    assert.equal(calls.length, 0, `no request for ${value}`);
+    assert.equal(visible.length, 1);
+    assert.match(visible[0], /^::warning::gh-usage-report: listener-url /);
+    assert.match(visible[0], pattern);
+    assert.match(visible[0], /nothing reported \(HTTP status: none\)/);
+    assertNoSecrets(lines);
+  }
+  // The echoed value is bounded to 40 characters.
+  const long = await run({ ...BASE_ENV, INPUT_LISTENER_URL: `https://${"a".repeat(300)}.example` }, okRoutes());
+  assert.equal(long.calls.length, 0);
+  assert.doesNotMatch(long.visible[0], /a{41}/);
+});
+
+test("an api-url other than api.github.com or the runner's GITHUB_API_URL is refused before the token is used", async () => {
+  const cases = [
+    "http://api.github.com",
+    "https://evil.example",
+    "https://api.github.com.evil.example",
+    "https://x-access-token:abc@api.github.com",
+    "https://api.github.com/?per_page=1",
+    "https://api.github.com#x",
+  ];
+  for (const value of cases) {
+    const { result, visible, calls, lines } = await run({ ...BASE_ENV, INPUT_API_URL: value }, okRoutes());
+    assert.equal(result.outcome, "invalid_input", value);
+    assert.equal(calls.length, 0, `no request for ${value}`);
+    assert.equal(visible.length, 1);
+    assert.match(visible[0], /^::warning::gh-usage-report: api-url .*nothing reported \(HTTP status: none\)/);
+    assertNoSecrets(lines);
+  }
+  // An http GITHUB_API_URL does not make an http api-url acceptable.
+  const httpRunner = await run({ ...BASE_ENV, INPUT_API_URL: "http://ghes.test/api/v3", GITHUB_API_URL: "http://ghes.test/api/v3" }, okRoutes());
+  assert.equal(httpRunner.result.outcome, "invalid_input");
+  assert.equal(httpRunner.calls.length, 0);
+});
+
+test("the runner's own GITHUB_API_URL (the action's default) is accepted for the sample call", async () => {
+  const ghes = "https://ghes.test/api/v3";
+  const env = { ...BASE_ENV, INPUT_API_URL: `${ghes}/`, GITHUB_API_URL: ghes };
+  const { result, calls } = await run(env, okRoutes({ [ghes]: () => new Response("[]", { status: 200, headers: rateHeaders() }) }));
+  assert.equal(result.outcome, "reported");
+  assert.equal(calls[0].url, `${ghes}${SAMPLE_PATH}`);
+  assert.equal(calls[0].init.headers.authorization, `Bearer ${APP_TOKEN}`);
+  assert.equal(calls[2].url, `${LISTENER}/v1/gh-usage`);
+
+  // Empty inputs fall back to the defaults, which are accepted.
+  const defaults = await run({ ...BASE_ENV, INPUT_API_URL: "", INPUT_LISTENER_URL: "" }, okRoutes());
+  assert.equal(defaults.result.outcome, "reported");
+  assert.deepEqual(defaults.calls.map((c) => c.url.split("?")[0]),
+    [`${API}/installation/repositories`, "https://oidc.test/token", `${LISTENER}/v1/gh-usage`]);
+});
+
 test("the app label defaults to primary and an overflow label is carried", async () => {
   const fallback = await run({ ...BASE_ENV, INPUT_APP: "" }, okRoutes());
   assert.equal(JSON.parse(fallback.calls[2].init.body).buckets[0].app, "primary");
@@ -168,7 +239,7 @@ test("the app label defaults to primary and an overflow label is carried", async
 
 test("a 403 that carries the headers still reports the empty bucket", async () => {
   const { result, calls } = await run(BASE_ENV, okRoutes({
-    "https://api.test": () => new Response("{}", { status: 403, headers: rateHeaders({ remaining: "0" }) }),
+    [API]:() => new Response("{}", { status: 403, headers: rateHeaders({ remaining: "0" }) }),
   }));
   assert.equal(result.outcome, "reported");
   assert.equal(JSON.parse(calls[2].init.body).buckets[0].core_remaining, 0);
@@ -181,7 +252,7 @@ test("a sample without usable headers warns with its HTTP status and posts nothi
     [() => new Response("{}", { status: 200, headers: rateHeaders({ reset: String(NOW_S + 3 * 3600) }) }), /Reset out of range/],
   ];
   for (const [handler, pattern] of cases) {
-    const { result, visible, calls } = await run(BASE_ENV, okRoutes({ "https://api.test": handler }));
+    const { result, visible, calls } = await run(BASE_ENV, okRoutes({ [API]:handler }));
     assert.equal(result.outcome, "sample_failed");
     assert.equal(calls.length, 1);
     assert.equal(visible.length, 1);
@@ -192,7 +263,7 @@ test("a sample without usable headers warns with its HTTP status and posts nothi
 
 test("network failures and timeouts on each call warn and end the report", async () => {
   const refuse = () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }); };
-  const sample = await run(BASE_ENV, okRoutes({ "https://api.test": refuse }));
+  const sample = await run(BASE_ENV, okRoutes({ [API]:refuse }));
   assert.equal(sample.result.outcome, "sample_failed");
   assert.match(sample.visible[0], /^::warning::.*ECONNREFUSED.*HTTP status: none/);
 
@@ -203,7 +274,7 @@ test("network failures and timeouts on each call warn and end the report", async
   const hang = (url, init) => new Promise((resolve, reject) => {
     init.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
   });
-  const timeout = await run(BASE_ENV, okRoutes({ "https://listener.test": hang }), { timeoutMs: 20 });
+  const timeout = await run(BASE_ENV, okRoutes({ [LISTENER]:hang }), { timeoutMs: 20 });
   assert.equal(timeout.result.outcome, "post_failed");
   assert.match(timeout.visible[0], /^::warning::.*timed out after 0\.02 s.*HTTP status: none/);
   assert.equal(timeout.calls.length, 3, "no retry");
@@ -221,13 +292,13 @@ test("OIDC errors and listener rejections warn with status and a redacted detail
   assert.equal(noValue.result.outcome, "oidc_failed");
 
   const mismatch = await run(BASE_ENV, okRoutes({
-    "https://listener.test": () => Response.json({ error: "ci_host_mismatch", detail: "this token may report only as ci:x/y/z.yml" }, { status: 403 }),
+    [LISTENER]:() => Response.json({ error: "ci_host_mismatch", detail: "this token may report only as ci:x/y/z.yml" }, { status: 403 }),
   }));
   assert.equal(mismatch.result.outcome, "post_rejected");
   assert.equal(mismatch.result.httpStatus, 403);
   assert.match(mismatch.visible[0], /^::warning::.*HTTP 403: ci_host_mismatch: this token may report only/);
 
-  const unavailable = await run(BASE_ENV, okRoutes({ "https://listener.test": () => new Response("oops\n::error::x", { status: 503 }) }));
+  const unavailable = await run(BASE_ENV, okRoutes({ [LISTENER]:() => new Response("oops\n::error::x", { status: 503 }) }));
   assert.equal(unavailable.result.outcome, "post_rejected");
   assert.equal(unavailable.visible.length, 1);
   assert.doesNotMatch(unavailable.visible[0], /\n/);
@@ -270,7 +341,7 @@ test("action.yml: composite, required token, documented defaults, never fails th
   assert.equal((action.match(/INPUT_APP_TOKEN: \$\{\{ inputs\.app-token \}\}/g) ?? []).length, 2, "the token goes through env");
 });
 
-test("end to end: the script as a subprocess against local stub endpoints exits 0", async (t) => {
+test("end to end: the script as a subprocess refuses http endpoints, sends nothing and exits 0", async (t) => {
   const seen = [];
   const server = createServer((req, res) => {
     let body = "";
@@ -312,16 +383,16 @@ test("end to end: the script as a subprocess against local stub endpoints exits 
   child.stderr.on("data", (chunk) => { stderr += chunk; });
   const code = await new Promise((resolve) => child.on("close", resolve));
 
+  // The stub listens on plain http, so the pins refuse it: no token ever reaches it. The
+  // in-process tests above cover the full happy path through the injectable fetch.
   assert.equal(code, 0, stderr);
-  assert.deepEqual(seen.map((r) => `${r.method} ${r.url.split("?")[0]}`), ["GET /api/installation/repositories", "GET /oidc", "POST /v1/gh-usage"]);
-  assert.equal(seen[2].authorization, `Bearer ${OIDC_TOKEN}`);
+  assert.deepEqual(seen, [], "no request reaches an http endpoint");
   const visible = stdout.split("\n").filter((line) => line && !line.startsWith("::add-mask::"));
   assert.equal(visible.length, 1, stdout);
-  assert.match(visible[0], /^::notice::.*HTTP 401/);
+  assert.match(visible[0], /^::warning::gh-usage-report: listener-url .*HTTPS.*nothing reported \(HTTP status: none\)/);
   assertNoSecrets(stdout.split("\n"));
   const outputs = readFileSync(outputPath, "utf8");
-  assert.match(outputs, /^outcome=not_enabled$/m);
-  assert.match(outputs, /^http-status=401$/m);
-  assert.match(outputs, /^core-remaining=9876$/m);
-  assert.match(outputs, /^core-limit=15000$/m);
+  assert.match(outputs, /^outcome=invalid_input$/m);
+  assert.match(outputs, /^http-status=$/m);
+  assert.match(outputs, /^core-remaining=$/m);
 });

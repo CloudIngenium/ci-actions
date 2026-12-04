@@ -648,6 +648,14 @@ steps:
       # listener-url: ...    # default https://gh-hooks.cloudingenium.com
 ```
 
+Both URLs receive a bearer token, so both are pinned before any request.
+`listener-url` must be `https://gh-hooks.cloudingenium.com` (a trailing slash
+is tolerated); `api-url` must be HTTPS and either `https://api.github.com` or
+the runner's own `GITHUB_API_URL` (what the default `${{ github.api_url }}`
+expands to). Plain http, another origin or path, credentials, a query or a
+fragment end the step with outcome `invalid_input` and a `::warning::` that
+names the input, before the App token or the OIDC token is sent anywhere.
+
 What it does, in order:
 
 1. Masks the App token and the OIDC request token. Without

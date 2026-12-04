@@ -13,11 +13,18 @@ inputs:
     required: false
     default: "primary"
   listener-url:
-    description: Base URL of the gh-webhook-listener Worker; the action posts to <listener-url>/v1/gh-usage.
+    description: >-
+      Base URL of the gh-webhook-listener Worker; the action posts to <listener-url>/v1/gh-usage with the
+      OIDC token. Only https://gh-hooks.cloudingenium.com (trailing slash tolerated) is accepted; any other
+      value (http, another origin or path, credentials, a query or fragment) ends with outcome invalid_input
+      before any request.
     required: false
     default: "https://gh-hooks.cloudingenium.com"
   api-url:
-    description: GitHub REST API base URL for the sample call.
+    description: >-
+      GitHub REST API base URL for the sample call, which carries the App token. Must be HTTPS without
+      credentials, query or fragment, and either https://api.github.com or the runner's own GITHUB_API_URL;
+      anything else ends with outcome invalid_input before the token is used.
     required: false
     default: ${{ github.api_url }}
 
