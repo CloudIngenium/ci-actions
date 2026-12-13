@@ -556,10 +556,10 @@ resolve strictly under `RUNNER_TEMP`, never inside or around `GITHUB_WORKSPACE`
 (no path segment may end in `.` or a space, which Windows would trim),
 and is deleted and recreated on every run.
 
-- `package.json` pins `wrangler` exactly (`4.154.0`), a deliberate exception to
+- `package.json` pins `wrangler` exactly (`4.172.1`), a deliberate exception to
   the caret default: this is a binary that receives a token, so every version
-  change is reviewed. `pnpm-lock.yaml` was generated with pnpm 11.13.0 against
-  `https://registry.npmjs.org/`; pnpm 12.16.1 regenerates it byte for byte. Both are checked against SHA-256 constants in
+  change is reviewed. `pnpm-lock.yaml` was generated with pnpm 12.16.1 against
+  `https://registry.npmjs.org/` (`pnpm install --lockfile-only --ignore-scripts`). Both are checked against SHA-256 constants in
   `wrangler-pinned.mjs` before and after they are staged, and
   `.gitattributes` keeps them byte-exact on Windows checkouts.
 - pnpm is not taken from `PATH` and not from the caller's `packageManager`:
