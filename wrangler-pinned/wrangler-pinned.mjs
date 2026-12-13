@@ -32,12 +32,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { writeOutputs } from "../lib/github-output.mjs";
 
-export const WRANGLER_VERSION = "4.154.0";
+export const WRANGLER_VERSION = "4.172.1";
 export const PNPM_VERSION = "12.16.1";
 export const REGISTRY = "https://registry.npmjs.org/";
 export const DEFAULT_DIR = "d1-wrangler";
-export const PACKAGE_JSON_SHA256 = "97f556c58c92613c0e1b62a409a87f8ada836637fc0fb520944b4b5e2929e5e7";
-export const LOCKFILE_SHA256 = "62227de125233232c72332ad20684667be2a799b3f77dadcd49ea7b4c02e8972";
+export const PACKAGE_JSON_SHA256 = "b4fa08caf33a90c5aa81f2539684c61499891a508d4d67f943f7f9dd60b0b4e9";
+export const LOCKFILE_SHA256 = "039b5c6bee729629622764c6292a3004e7ee5ba00808191d265ff5fec8ec87b8";
 // dist.integrity of https://registry.npmjs.org/@pnpm/exe.<target>/-/exe.<target>-12.16.1.tgz,
 // with the executable's path inside the package. A host without a row is refused.
 export const PNPM_BINARIES = Object.freeze({

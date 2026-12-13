@@ -99,7 +99,11 @@ test("hash constants match the committed package.json and lockfile, which pin wr
 
   const lock = readFileSync(path.join(here, "pnpm-lock.yaml"), "utf8");
   assert.match(lock, /^lockfileVersion: '9\.0'$/m);
-  assert.match(lock, new RegExp(`^ {6}wrangler:\\n {8}specifier: ${WRANGLER_VERSION.replaceAll(".", "\\.")}\\n {8}version: ${WRANGLER_VERSION.replaceAll(".", "\\.")}$`, "m"));
+  // The version may carry pnpm's peer-resolution suffix: from 4.172 wrangler's tree
+  // holds @types/node, which pnpm binds to sharp's optional `@types/node` peer and
+  // records on the importer as `4.172.1(@types/node@…)`. The suffix names no other
+  // direct dependency; the specifier line stays the exact pin.
+  assert.match(lock, new RegExp(`^ {6}wrangler:\\n {8}specifier: ${WRANGLER_VERSION.replaceAll(".", "\\.")}\\n {8}version: ${WRANGLER_VERSION.replaceAll(".", "\\.")}(\\(@types/node@[0-9.]+\\))?$`, "m"));
   assert.doesNotMatch(lock, /tarball:|https?:\/\/|npm\.pkg\.github\.com/, "every package resolves from the default registry by integrity");
   assert.doesNotMatch(lock, /@cloudingenium\//);
   assert.doesNotMatch(lock, /^pnpmfileChecksum:|^patchedDependencies:|^overrides:/m);
@@ -284,7 +288,7 @@ test("an installed wrangler other than the pinned release is rejected", async ()
   const { root, temp, workspace } = runnerLayout();
   const env = { ...process.env, RUNNER_TEMP: temp, GITHUB_WORKSPACE: workspace, GITHUB_OUTPUT: "" };
   const stub = stubPnpm(root, { version: "4.123.0", record: path.join(root, "record.json") });
-  await assert.rejects(run({ env, pnpmProvider: () => viaNode(stub) }), /installed wrangler@4\.123\.0, expected wrangler@4\.154\.0/);
+  await assert.rejects(run({ env, pnpmProvider: () => viaNode(stub) }), /installed wrangler@4\.123\.0, expected wrangler@4\.172\.1/);
 
   const empty = path.join(root, "empty-stub.mjs");
   writeFileSync(empty, "");
