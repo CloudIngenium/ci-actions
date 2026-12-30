@@ -288,7 +288,7 @@ test("an installed wrangler other than the pinned release is rejected", async ()
   const { root, temp, workspace } = runnerLayout();
   const env = { ...process.env, RUNNER_TEMP: temp, GITHUB_WORKSPACE: workspace, GITHUB_OUTPUT: "" };
   const stub = stubPnpm(root, { version: "4.123.0", record: path.join(root, "record.json") });
-  await assert.rejects(run({ env, pnpmProvider: () => viaNode(stub) }), /installed wrangler@4\.123\.0, expected wrangler@4\.172\.1/);
+  await assert.rejects(run({ env, pnpmProvider: () => viaNode(stub) }), /installed wrangler@4\.123\.0, expected wrangler@4\.177\.0/);
 
   const empty = path.join(root, "empty-stub.mjs");
   writeFileSync(empty, "");
