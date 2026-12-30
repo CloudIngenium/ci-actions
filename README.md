@@ -556,7 +556,7 @@ resolve strictly under `RUNNER_TEMP`, never inside or around `GITHUB_WORKSPACE`
 (no path segment may end in `.` or a space, which Windows would trim),
 and is deleted and recreated on every run.
 
-- `package.json` pins `wrangler` exactly (`4.172.1`), a deliberate exception to
+- `package.json` pins `wrangler` exactly (`4.177.0`), a deliberate exception to
   the caret default: this is a binary that receives a token, so every version
   change is reviewed. `pnpm-lock.yaml` was generated with pnpm 12.16.1 against
   `https://registry.npmjs.org/` (`pnpm install --lockfile-only --ignore-scripts`). Both are checked against SHA-256 constants in
@@ -573,7 +573,7 @@ and is deleted and recreated on every run.
   unpacks it inside the install directory and runs the binary directly.
   Pinned platforms: linux-x64, linux-arm64, win32-x64, win32-arm64,
   darwin-x64, darwin-arm64; any other host (musl Linux included) is refused.
-  Node >= 22.13 is required, and the `node` on `PATH` must be a
+  Node >= 22.19 is required, and the `node` on `PATH` must be a
   full distribution with npm beside it, as `actions/setup-node` installs. The
   runner's own bundled node is not one on Windows, and `setup-ci-phase-emitter`
   puts that node first on `PATH`, so run `actions/setup-node` again after it.
