@@ -2,7 +2,10 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /setup-dotnet-nuget
+      - /setup-node-pnpm
     schedule:
       interval: weekly
       day: monday
@@ -13,9 +16,31 @@ updates:
       prefix: chore
       include: scope
     groups:
+      actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        group-by: dependency-name
       security-updates:
         applies-to: security-updates
         patterns:
           - "*"
     cooldown:
       default-days: 3
+  - package-ecosystem: npm
+    directory: /wrangler-pinned
+    schedule:
+      interval: weekly
+      day: monday
+      time: "02:00"
+      timezone: America/Panama
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: chore
+      prefix-development: chore
+      include: scope
+    groups:
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
