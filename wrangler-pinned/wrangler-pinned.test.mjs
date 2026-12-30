@@ -284,6 +284,21 @@ test("hostile caller files and env never reach the install's argv, cwd, files or
   assert.equal(readdirSync(workspace).includes("node_modules"), false);
 });
 
+test("a Node older than the pinned wrangler accepts is rejected, and the floor is the lockfile's", async () => {
+  const { temp, workspace } = runnerLayout();
+  const env = { ...process.env, RUNNER_TEMP: temp, GITHUB_WORKSPACE: workspace, GITHUB_OUTPUT: "" };
+  const reached = () => { throw new Error("reached the install"); };
+  for (const nodeVersion of ["20.19.0", "22.18.0"]) {
+    await assert.rejects(run({ env, nodeVersion, pnpmProvider: reached }), /needs Node >= 22\.19; this is/, nodeVersion);
+  }
+  for (const nodeVersion of ["22.19.0", "24.0.0"]) {
+    await assert.rejects(run({ env, nodeVersion, pnpmProvider: reached }), /reached the install/, nodeVersion);
+  }
+  const lock = readFileSync(path.join(here, "pnpm-lock.yaml"), "utf8");
+  const engines = new RegExp(`^ {2}wrangler@${WRANGLER_VERSION.replaceAll(".", "\\.")}:\\n(?: {4}.*\\n)*? {4}engines: \\{node: '>=([0-9.]+)'\\}`, "m").exec(lock);
+  assert.equal(engines?.[1], "22.19.0", "a new wrangler moved its Node floor: move the guard and the README with it");
+});
+
 test("an installed wrangler other than the pinned release is rejected", async () => {
   const { root, temp, workspace } = runnerLayout();
   const env = { ...process.env, RUNNER_TEMP: temp, GITHUB_WORKSPACE: workspace, GITHUB_OUTPUT: "" };

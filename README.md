@@ -573,7 +573,7 @@ and is deleted and recreated on every run.
   unpacks it inside the install directory and runs the binary directly.
   Pinned platforms: linux-x64, linux-arm64, win32-x64, win32-arm64,
   darwin-x64, darwin-arm64; any other host (musl Linux included) is refused.
-  Node >= 22.13 is required, and the `node` on `PATH` must be a
+  Node >= 22.19 is required, and the `node` on `PATH` must be a
   full distribution with npm beside it, as `actions/setup-node` installs. The
   runner's own bundled node is not one on Windows, and `setup-ci-phase-emitter`
   puts that node first on `PATH`, so run `actions/setup-node` again after it.

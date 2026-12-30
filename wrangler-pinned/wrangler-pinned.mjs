@@ -327,9 +327,11 @@ export async function run({
   execPath = process.execPath,
   spawn = spawnSync,
   pnpmProvider = provisionPnpm,
+  nodeVersion = process.versions.node,
 } = {}) {
-  const [major, minor] = process.versions.node.split(".").map(Number);
-  if (!(major > 22 || (major === 22 && minor >= 13))) fail(`wrangler-pinned needs Node >= 22.13; this is ${process.version}`);
+  const [major, minor] = nodeVersion.split(".").map(Number);
+  // The floor of the pinned wrangler itself (its `engines.node`): below it, its first command stops.
+  if (!(major > 22 || (major === 22 && minor >= 19))) fail(`wrangler-pinned needs Node >= 22.19; this is ${nodeVersion}`);
   const target = resolveTarget({ runnerTemp: env.RUNNER_TEMP, workspace: env.GITHUB_WORKSPACE, dir: env.INPUT_DIR });
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
